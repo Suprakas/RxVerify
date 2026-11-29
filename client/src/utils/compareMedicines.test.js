@@ -35,4 +35,28 @@ describe('compareMedicines', () => {
     );
     expect(rows.map((r) => r.result)).toEqual(['match', 'missing']);
   });
+
+    test('flags a dosage difference, ignoring spaces and case', () => {
+    const rows = compareMedicines(
+      [
+        { name: 'Montelukast', dosage: '5 mg', quantity: 10 },
+        { name: 'Azithromycin', dosage: '500 MG', quantity: 3 },
+      ],
+      [
+        { name: 'Montelukast', dosage: '10 mg', quantity: 10 },
+        { name: 'Azithromycin', dosage: '500mg', quantity: 3 },
+      ]
+    );
+    expect(rows.map((r) => r.result)).toEqual(['dosage', 'match']);
+  });
+
+  test('a dosage difference wins over a quantity difference', () => {
+    const rows = compareMedicines([{ name: 'Montelukast', dosage: '5 mg', quantity: 5 }], [{ name: 'Montelukast', dosage: '10 mg', quantity: 10 }]);
+    expect(rows[0].result).toBe('dosage');
+  });
+
+  test('an unknown dosage on either side is not a mismatch', () => {
+    const rows = compareMedicines([{ name: 'Metformin', dosage: '', quantity: 60 }], [{ name: 'Metformin', dosage: '500 mg', quantity: 60 }]);
+    expect(rows[0].result).toBe('match');
+  });
 });

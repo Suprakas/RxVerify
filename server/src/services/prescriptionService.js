@@ -7,7 +7,7 @@ const { assertTransition } = require('./statusMachine');
 const { writeAudit } = require('./audit');
 const { getStorage } = require('./storage');
 const { emitPrescriptionUpdated } = require('../socket');
-const { extractMedicines, isAiEnabled } = require('./ai/extractMedicines');
+const { extractMedicines, isAiEnabled, AiLimitError, AiBusyError } = require('./ai/extractMedicines');
 
 const lockExpiry = (from = new Date()) => new Date(from.getTime() + env.lockMinutes * 60 * 1000);
 const isStaff = (user) => user.role === ROLES.PHARMACIST || user.role === ROLES.ADMIN;
@@ -72,7 +72,13 @@ async function runExtraction(prescriptionId) {
     const result = await extractMedicines({ buffer, mimeType: file.mimeType });
     aiExtraction = { status: 'done', medicines: result.medicines, model: result.model, extractedAt: new Date() };
   } catch (err) {
-    aiExtraction = { status: 'failed', medicines: [], error: 'Could not read this prescription automatically', extractedAt: new Date() };
+
+    // The prescription itself is never affected: only the AI suggestion is marked as failed.
+    let error = 'Could not read this prescription automatically';
+    if (err instanceof AiLimitError) error = 'AI usage limit reached for now. Use "Run again" later.';
+    if (err instanceof AiBusyError) error = 'AI service is busy right now. Use "Run again" in a minute.';
+    aiExtraction = { status: 'failed', medicines: [], error, extractedAt: new Date() };
+    
     if (!env.isTest) console.error('AI extraction failed:', err.message); // eslint-disable-line no-console
   }
   // Only the aiExtraction field is written, so a claim or decision made while
@@ -90,6 +96,18 @@ function scheduleExtraction(prescriptionId) {
   const job = runExtraction(prescriptionId).finally(() => pendingExtractions.delete(job));
   pendingExtractions.add(job);
   return job;
+}
+
+// A restart (nodemon on save, Render waking up) loses jobs that were running.
+// Anything still "pending" at startup is picked up again, so it never spins forever.
+async function resumePendingExtractions() {
+  const stuck = await Prescription.find({ 'aiExtraction.status': 'pending' }).select('_id');
+  if (!isAiEnabled()) {
+    await Prescription.updateMany({ 'aiExtraction.status': 'pending' }, { $set: { 'aiExtraction.status': 'disabled' } });
+    return 0;
+  }
+  stuck.forEach((p) => scheduleExtraction(p._id));
+  return stuck.length;
 }
 
 // Lets tests wait for background work to finish.
@@ -390,4 +408,5 @@ module.exports = {
   sweepExpiredLocks,
   getStats,
   flushExtractions,
+  resumePendingExtractions,
 };

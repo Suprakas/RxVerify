@@ -49,11 +49,23 @@ const env = {
     folder: process.env.CLOUDINARY_FOLDER || 'rxverify',
   },
 
-  ai: {
-    enabled: toBool(process.env.AI_EXTRACTION_ENABLED, false),
-    apiKey: process.env.OPENAI_API_KEY,
-    model: process.env.OPENAI_MODEL || 'gpt-4.1-mini',
-  },
+     ai: (() => {
+    const provider = (process.env.AI_PROVIDER || 'openai').toLowerCase() === 'gemini' ? 'gemini' : 'openai';
+    const defaults = { openai: 'gpt-5-mini', gemini: 'gemini-flash-latest' };
+    return {
+      enabled: toBool(process.env.AI_EXTRACTION_ENABLED, false),
+      provider,
+      apiKey: process.env.AI_API_KEY || (provider === 'gemini' ? process.env.GEMINI_API_KEY : process.env.OPENAI_API_KEY),
+      model: process.env.AI_MODEL || (provider === 'openai' ? process.env.OPENAI_MODEL : undefined) || defaults[provider],
+      geminiBaseUrl: process.env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta',
+      // Used once when the main Gemini model stays busy. Set AI_FALLBACK_MODEL=none to turn it off.
+      fallbackModel: provider === 'gemini' && process.env.AI_FALLBACK_MODEL !== 'none'
+        ? process.env.AI_FALLBACK_MODEL || 'gemini-flash-lite-latest'
+        : null,
+      // Waits between retries when the provider is busy (503).
+      retryDelaysMs: [2000, 5000],
+    };
+  })(),
 };
 
 if (env.isProd) {

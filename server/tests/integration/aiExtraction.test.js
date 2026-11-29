@@ -15,6 +15,7 @@ beforeAll(async () => {
   await db.connect();
   useMemoryStorage();
   env.ai.enabled = true;
+  env.ai.provider = 'openai';
 });
 beforeEach(() => {
   calls = [];
@@ -71,6 +72,20 @@ describe('AI medicine extraction', () => {
     const staff = await request(app).get(`/api/prescriptions/${res.body.prescription.id}`).set(auth(pharmacist.token)).expect(200);
     expect(staff.body.prescription.status).toBe('SUBMITTED');
     expect(staff.body.prescription.aiExtraction.status).toBe('failed');
+  });
+
+  test('hitting the provider limit keeps the app working and asks to retry later', async () => {
+    setAiClient({ responses: { create: async () => { const e = new Error('rate limited'); e.status = 429; throw e; } } });
+    const customer = await createUser('customer');
+    const pharmacist = await createUser('pharmacist');
+    const res = await submitPrescription(request(app), customer.token).expect(201);
+    await flushExtractions();
+    const id = res.body.prescription.id;
+    const staff = await request(app).get(`/api/prescriptions/${id}`).set(auth(pharmacist.token)).expect(200);
+    expect(staff.body.prescription.status).toBe('SUBMITTED');
+    expect(staff.body.prescription.aiExtraction).toMatchObject({ status: 'failed', error: expect.stringMatching(/limit reached/i) });
+    // The review still works normally.
+    await request(app).post(`/api/prescriptions/${id}/claim`).set(auth(pharmacist.token)).expect(200);
   });
 
   test('a pharmacist can re-run extraction', async () => {
