@@ -40,18 +40,28 @@ const medicinesField = z.preprocess((value) => {
   }
 }, z.array(medicine).min(1, 'Add at least one medicine').max(20, 'Up to 20 medicines'));
 
+const patientNameField = z.string().trim().min(2, 'Enter the patient name').max(80);
+const doctorNameField = z.string().trim().min(2, 'Enter the doctor name').max(80);
+const issueDateField = z.coerce
+  .date({ error: 'Enter a valid date' })
+  .refine((d) => d.getTime() <= Date.now(), 'Issue date cannot be in the future');
+
 const createPrescriptionBody = z.object({
-  patientName: z.string().trim().min(2, 'Enter the patient name').max(80),
-  doctorName: z.string().trim().min(2, 'Enter the doctor name').max(80),
-  issueDate: z.coerce
-    .date({ error: 'Enter a valid date' })
-    .refine((d) => d.getTime() <= Date.now(), 'Issue date cannot be in the future'),
+  patientName: patientNameField,
+  doctorName: doctorNameField,
+  issueDate: issueDateField,
   notes: z.string().trim().max(500).optional().default(''),
   medicines: medicinesField,
 });
 
-const reuploadBody = z.object({
+// After "needs info" the customer can correct any detail, send a new file, or both.
+// Every field is optional: only what is sent is changed.
+const resubmitBody = z.object({
+  patientName: patientNameField.optional(),
+  doctorName: doctorNameField.optional(),
+  issueDate: issueDateField.optional(),
   notes: z.string().trim().max(500).optional(),
+  medicines: medicinesField.optional(),
 });
 
 const pageQuery = {
@@ -100,7 +110,7 @@ module.exports = {
   registerBody,
   loginBody,
   createPrescriptionBody,
-  reuploadBody,
+  resubmitBody,
   listMineQuery,
   queueQuery,
   decisionBody,

@@ -93,3 +93,8 @@
   font-weight: 600;
   color: var(--color-danger);
 }
+
+.upload__optional {
+  font-weight: 400;
+  color: var(--color-ink-muted);
+}

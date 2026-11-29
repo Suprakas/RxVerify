@@ -23,6 +23,7 @@ export const ACTION_LABELS = Object.freeze({
   REJECTED: 'Rejected',
   NEEDS_INFO: 'More information requested',
   REUPLOADED: 'New file uploaded',
+  RESUBMITTED: 'Customer updated the prescription',
 });
 
 export const CUSTOMER_STATUS_HINTS = Object.freeze({
@@ -30,7 +31,7 @@ export const CUSTOMER_STATUS_HINTS = Object.freeze({
   IN_REVIEW: 'A pharmacist is checking your prescription now.',
   APPROVED: 'Your prescription is verified and ready for fulfilment.',
   REJECTED: 'This prescription could not be accepted. See the reason below.',
-  NEEDS_INFO: 'The pharmacist needs something from you. Upload a new file below.',
+  NEEDS_INFO: 'The pharmacist needs something from you. Correct your details or send a new file below.',
 });
 
 export const ROLE_HOME = Object.freeze({

@@ -8,6 +8,7 @@ const { writeAudit } = require('./audit');
 const { getStorage } = require('./storage');
 const { emitPrescriptionUpdated } = require('../socket');
 const { extractMedicines, isAiEnabled, AiLimitError, AiBusyError } = require('./ai/extractMedicines');
+const { describeChanges } = require('../utils/describeChanges');
 
 const lockExpiry = (from = new Date()) => new Date(from.getTime() + env.lockMinutes * 60 * 1000);
 const isStaff = (user) => user.role === ROLES.PHARMACIST || user.role === ROLES.ADMIN;
@@ -72,13 +73,11 @@ async function runExtraction(prescriptionId) {
     const result = await extractMedicines({ buffer, mimeType: file.mimeType });
     aiExtraction = { status: 'done', medicines: result.medicines, model: result.model, extractedAt: new Date() };
   } catch (err) {
-
     // The prescription itself is never affected: only the AI suggestion is marked as failed.
     let error = 'Could not read this prescription automatically';
     if (err instanceof AiLimitError) error = 'AI usage limit reached for now. Use "Run again" later.';
     if (err instanceof AiBusyError) error = 'AI service is busy right now. Use "Run again" in a minute.';
     aiExtraction = { status: 'failed', medicines: [], error, extractedAt: new Date() };
-    
     if (!env.isTest) console.error('AI extraction failed:', err.message); // eslint-disable-line no-console
   }
   // Only the aiExtraction field is written, so a claim or decision made while
@@ -146,35 +145,64 @@ async function listMine({ user, query }) {
   return { items: items.map((d) => serialize(d, user)), page, limit, total, totalPages: Math.ceil(total / limit) || 1 };
 }
 
-async function reupload({ user, id, file, notes }) {
+/**
+ * After "needs info": the customer corrects their order, sends a new file, adds
+ * a message, or any mix of these. Only the fields that were sent are changed,
+ * and the audit trail records exactly what changed.
+ */
+async function resubmit({ user, id, file, data }) {
   const existing = await Prescription.findOne({ _id: id, customer: user.id });
   if (!existing) throw ApiError.notFound('Prescription not found');
-  if (existing.status !== STATUS.NEEDS_INFO) throw ApiError.conflict('You can only re-upload when more information is requested');
+  if (existing.status !== STATUS.NEEDS_INFO) throw ApiError.conflict('You can only update a prescription when more information is requested');
   assertTransition(existing.status, STATUS.SUBMITTED);
 
-  const key = await getStorage().save(file.buffer, { mimeType: file.mimetype, originalName: file.originalname });
-  const aiOn = isAiEnabled();
-  const update = {
-    $push: { files: { key, originalName: file.originalname, mimeType: file.mimetype, size: file.size } },
-    $set: {
-      status: STATUS.SUBMITTED,
-      assignedTo: null,
-      lockedUntil: null,
-      decisionReason: '',
-      aiExtraction: { status: aiOn ? 'pending' : 'disabled', medicines: [] },
-      ...(typeof notes === 'string' ? { notes } : {}),
-    },
+  const { notes, ...fields } = data;
+  const changes = describeChanges(existing, fields);
+  const hasMessage = typeof notes === 'string' && notes.length > 0;
+  if (!file && !changes.length && !hasMessage) {
+    throw ApiError.badRequest('Change your order, upload a new file or add a message for the pharmacist');
+  }
+
+  const $set = {
+    status: STATUS.SUBMITTED,
+    assignedTo: null,
+    lockedUntil: null,
+    decisionReason: '',
   };
+  ['patientName', 'doctorName', 'issueDate', 'medicines'].forEach((key) => {
+    if (fields[key] !== undefined) $set[key] = fields[key];
+  });
+  if (typeof notes === 'string') $set.notes = notes;
+
+  const update = { $set };
+  const aiOn = isAiEnabled();
+  if (file) {
+    const key = await getStorage().save(file.buffer, { mimeType: file.mimetype, originalName: file.originalname });
+    update.$push = { files: { key, originalName: file.originalname, mimeType: file.mimetype, size: file.size } };
+    // A new file needs a fresh AI reading. Without one, the old reading still describes the file.
+    $set.aiExtraction = { status: aiOn ? 'pending' : 'disabled', medicines: [] };
+  }
 
   // Status in the filter: if it changed since we read it, nothing is written.
   const doc = await Prescription.findOneAndUpdate({ _id: id, customer: user.id, status: STATUS.NEEDS_INFO }, update, {
     returnDocument: 'after',
+    runValidators: true,
   });
   if (!doc) throw ApiError.conflict('This prescription changed in the meantime, please refresh');
 
-  await writeAudit({ prescriptionId: doc._id, actor: user, action: AUDIT_ACTIONS.REUPLOADED, from: STATUS.NEEDS_INFO, to: STATUS.SUBMITTED, note: notes || '' });
+  const noteLines = [...changes];
+  if (file) noteLines.push(`New file: ${file.originalname}`);
+  if (hasMessage) noteLines.push(`Message: ${notes}`);
+  await writeAudit({
+    prescriptionId: doc._id,
+    actor: user,
+    action: AUDIT_ACTIONS.RESUBMITTED,
+    from: STATUS.NEEDS_INFO,
+    to: STATUS.SUBMITTED,
+    note: noteLines.join('\n'),
+  });
   emitPrescriptionUpdated(doc);
-  if (aiOn) scheduleExtraction(doc._id);
+  if (file && aiOn) scheduleExtraction(doc._id);
   return serialize(doc, user);
 }
 
@@ -396,7 +424,7 @@ module.exports = {
   serialize,
   createPrescription,
   listMine,
-  reupload,
+  resubmit,
   getOne,
   openCurrentFile,
   getAuditTrail,

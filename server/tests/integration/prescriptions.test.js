@@ -228,7 +228,7 @@ describe('decisions', () => {
   });
 });
 
-describe('needs info and re-upload', () => {
+describe('needs info and resubmit', () => {
   async function needsInfo() {
     const id = await claimed();
     await api()
@@ -239,24 +239,66 @@ describe('needs info and re-upload', () => {
     return id;
   }
 
-  test('the customer can re-upload, which sends it back to the queue', async () => {
+  test('the customer can send a new file, which sends it back to the queue', async () => {
     const id = await needsInfo();
     const res = await api()
-      .put(`/api/prescriptions/${id}/file`)
+      .put(`/api/prescriptions/${id}/resubmit`)
       .set(auth(customer.token))
       .field('notes', 'Clearer photo attached')
       .attach('file', PNG_BYTES, 'clear.png')
       .expect(200);
     expect(res.body.prescription).toMatchObject({ status: 'SUBMITTED', fileCount: 2, notes: 'Clearer photo attached' });
-    const actions = (await AuditLog.find({ prescription: id }).sort({ createdAt: 1, _id: 1 })).map((l) => l.action);
-    expect(actions).toEqual(['SUBMITTED', 'CLAIMED', 'NEEDS_INFO', 'REUPLOADED']);
+    const logs = await AuditLog.find({ prescription: id }).sort({ createdAt: 1, _id: 1 });
+    expect(logs.map((l) => l.action)).toEqual(['SUBMITTED', 'CLAIMED', 'NEEDS_INFO', 'RESUBMITTED']);
+    expect(logs[3].note).toBe('New file: clear.png\nMessage: Clearer photo attached');
   });
 
-  test('re-upload is blocked in any other status and for other customers', async () => {
+  test('the customer can correct their order without a new file, and the change is audited', async () => {
+    const id = await needsInfo();
+    const before = await Prescription.findById(id);
+    const corrected = [
+      ...before.medicines.map((m) => ({ name: m.name, dosage: m.dosage, quantity: m.quantity + 1 })),
+      { name: 'Vitamin C', dosage: '500 mg', quantity: 15 },
+    ];
+    const res = await api()
+      .put(`/api/prescriptions/${id}/resubmit`)
+      .set(auth(customer.token))
+      .field('medicines', JSON.stringify(corrected))
+      .expect(200);
+
+    expect(res.body.prescription.status).toBe('SUBMITTED');
+    expect(res.body.prescription.fileCount).toBe(1);
+    expect(res.body.prescription.medicines).toEqual(corrected);
+    const log = await AuditLog.findOne({ prescription: id, action: 'RESUBMITTED' });
+    expect(log.note).toContain('Added Vitamin C 500 mg × 15');
+    expect(log.note).toContain(`${before.medicines[0].name}: `);
+
+    // Back in the queue and free for any pharmacist.
+    await api().post(`/api/prescriptions/${id}/claim`).set(auth(pharmacistB.token)).expect(200);
+  });
+
+  test('a resubmit that changes nothing is refused', async () => {
+    const id = await needsInfo();
+    const res = await api().put(`/api/prescriptions/${id}/resubmit`).set(auth(customer.token)).expect(400);
+    expect(res.body.message).toMatch(/change your order/i);
+    expect((await Prescription.findById(id)).status).toBe('NEEDS_INFO');
+  });
+
+  test('corrected details are validated like a new prescription', async () => {
+    const id = await needsInfo();
+    const res = await api()
+      .put(`/api/prescriptions/${id}/resubmit`)
+      .set(auth(customer.token))
+      .field('medicines', JSON.stringify([]))
+      .expect(400);
+    expect(res.body.details).toHaveProperty('medicines');
+  });
+
+  test('resubmit is blocked in any other status and for other customers', async () => {
     const id = await submitted();
-    await api().put(`/api/prescriptions/${id}/file`).set(auth(customer.token)).attach('file', PNG_BYTES, 'x.png').expect(409);
+    await api().put(`/api/prescriptions/${id}/resubmit`).set(auth(customer.token)).attach('file', PNG_BYTES, 'x.png').expect(409);
     const id2 = await needsInfo();
-    await api().put(`/api/prescriptions/${id2}/file`).set(auth(otherCustomer.token)).attach('file', PNG_BYTES, 'x.png').expect(404);
+    await api().put(`/api/prescriptions/${id2}/resubmit`).set(auth(otherCustomer.token)).attach('file', PNG_BYTES, 'x.png').expect(404);
   });
 });
 

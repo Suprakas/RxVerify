@@ -20,7 +20,8 @@ const AUDIT_ACTIONS = Object.freeze({
   APPROVED: 'APPROVED',
   REJECTED: 'REJECTED',
   NEEDS_INFO: 'NEEDS_INFO',
-  REUPLOADED: 'REUPLOADED',
+  REUPLOADED: 'REUPLOADED', // kept so older audit entries stay valid
+  RESUBMITTED: 'RESUBMITTED',
 });
 
 const ALLOWED_MIME_TYPES = Object.freeze(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']);

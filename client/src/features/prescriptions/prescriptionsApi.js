@@ -24,8 +24,8 @@ export const prescriptionsApi = api.injectEndpoints({
       query: (values) => ({ url: '/prescriptions', method: 'POST', body: toFormData(values) }),
       invalidatesTags: [{ type: 'Prescription', id: 'LIST' }],
     }),
-    reuploadPrescription: build.mutation({
-      query: ({ id, file, notes }) => ({ url: `/prescriptions/${id}/file`, method: 'PUT', body: toFormData({ file, notes }) }),
+    resubmitPrescription: build.mutation({
+      query: ({ id, ...values }) => ({ url: `/prescriptions/${id}/resubmit`, method: 'PUT', body: toFormData(values) }),
       invalidatesTags: (_r, _e, { id }) => [{ type: 'Prescription', id }, { type: 'Prescription', id: 'LIST' }, { type: 'Audit', id }],
     }),
 
@@ -68,7 +68,7 @@ export const prescriptionsApi = api.injectEndpoints({
 export const {
   useGetMyPrescriptionsQuery,
   useCreatePrescriptionMutation,
-  useReuploadPrescriptionMutation,
+  useResubmitPrescriptionMutation,
   useGetPrescriptionQuery,
   useGetAuditTrailQuery,
   useGetQueueQuery,

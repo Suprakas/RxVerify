@@ -27,7 +27,7 @@ export const medicineSchema = z.object({
   quantity: z.coerce.number({ error: 'Enter a number' }).int('Whole numbers only').min(1, 'At least 1').max(1000, 'At most 1000'),
 });
 
-export const prescriptionSchema = z.object({
+const prescriptionDetails = {
   patientName: z.string().trim().min(2, 'Enter the patient name').max(80),
   doctorName: z.string().trim().min(2, 'Enter the doctor name').max(80),
   issueDate: z
@@ -37,7 +37,17 @@ export const prescriptionSchema = z.object({
     .refine((v) => new Date(v).getTime() <= Date.now(), 'Issue date cannot be in the future'),
   notes: z.string().trim().max(500, 'Keep notes under 500 characters').optional(),
   medicines: z.array(medicineSchema).min(1, 'Add at least one medicine').max(20, 'Up to 20 medicines'),
+};
+
+export const prescriptionSchema = z.object({
+  ...prescriptionDetails,
   file: z.instanceof(File, { error: 'Choose a prescription file' }),
+});
+
+// After "needs info" the same details can be corrected; a new file is optional.
+export const resubmitSchema = z.object({
+  ...prescriptionDetails,
+  file: z.instanceof(File).optional(),
 });
 
 export const decisionSchema = z

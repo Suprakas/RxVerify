@@ -30,8 +30,8 @@ async function getAudit(req, res) {
   res.json({ entries: await service.getAuditTrail({ user: req.user, id: req.params.id }) });
 }
 
-async function reupload(req, res) {
-  const prescription = await service.reupload({ user: req.user, id: req.params.id, file: req.file, notes: req.body.notes });
+async function resubmit(req, res) {
+  const prescription = await service.resubmit({ user: req.user, id: req.params.id, file: req.file, data: req.body });
   res.json({ prescription });
 }
 
@@ -56,4 +56,4 @@ async function retryExtraction(req, res) {
   res.status(202).json({ prescription: await service.retryExtraction({ user: req.user, id: req.params.id }) });
 }
 
-module.exports = { create, listMine, getOne, getFile, getAudit, reupload, listQueue, claim, release, decide, retryExtraction };
+module.exports = { create, listMine, getOne, getFile, getAudit, resubmit, listQueue, claim, release, decide, retryExtraction };

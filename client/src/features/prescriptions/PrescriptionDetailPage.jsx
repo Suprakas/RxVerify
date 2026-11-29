@@ -50,7 +50,7 @@ export default function PrescriptionDetailPage() {
         </div>
       )}
 
-      {rx.status === STATUS.NEEDS_INFO && <ReuploadForm prescriptionId={rx.id} />}
+      {rx.status === STATUS.NEEDS_INFO && <ReuploadForm prescription={rx} />}
 
       <div className="detail-grid">
         <div className="detail-grid__main">

@@ -16,7 +16,7 @@ export function validateFile(file, maxMb) {
  * Drag-and-drop upload with a real button for keyboard and screen-reader users.
  * Checks type and size before upload; the server checks again (never trust the client).
  */
-export default function FileUpload({ value, onChange, error, maxMb = 5, label = 'Prescription file' }) {
+export default function FileUpload({ value, onChange, error, maxMb = 5, label = 'Prescription file', required = true }) {
   const inputRef = useRef(null);
   const [dragging, setDragging] = useState(false);
   const [localError, setLocalError] = useState(null);
@@ -50,7 +50,14 @@ export default function FileUpload({ value, onChange, error, maxMb = 5, label = 
   return (
     <div className="upload">
       <span className="upload__label" id={`${id}-label`}>
-        {label} <span className="upload__required" aria-hidden="true">*</span>
+        {label}{' '}
+        {required ? (
+          <span className="upload__required" aria-hidden="true">
+            *
+          </span>
+        ) : (
+          <span className="upload__optional">(optional)</span>
+        )}
       </span>
 
       <div

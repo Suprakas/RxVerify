@@ -14,7 +14,15 @@ router.use(requireAuth);
 // Customer
 router.post('/', requireRole(CUSTOMER), prescriptionFile(), validate({ body: s.createPrescriptionBody }), c.create);
 router.get('/mine', requireRole(CUSTOMER), validate({ query: s.listMineQuery }), c.listMine);
-router.put('/:id/file', requireRole(CUSTOMER), validate({ params: s.idParams }), prescriptionFile(), validate({ body: s.reuploadBody }), c.reupload);
+// After "needs info": correct the order, send a new file, or both. The file is optional here.
+router.put(
+  '/:id/resubmit',
+  requireRole(CUSTOMER),
+  validate({ params: s.idParams }),
+  prescriptionFile({ required: false }),
+  validate({ body: s.resubmitBody }),
+  c.resubmit
+);
 
 // Pharmacist (admins can look, only pharmacists can act)
 router.get('/queue', requireRole(PHARMACIST, ADMIN), validate({ query: s.queueQuery }), c.listQueue);
